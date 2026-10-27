@@ -56,6 +56,8 @@ export interface QuotationData {
   product_name: string
   delivery_address: string
   base_price: number
+  /** Show "Harga Dasar Pertamina" instead of "Harga Dasar" (default true). */
+  is_pertamina?: boolean
   delivery_price: number
   min_order: number
   shrinkage?: number
@@ -795,7 +797,11 @@ const QuotationDocument = ({
           </View>
           <View style={a4Styles.tableRow}>
             <View style={[a4Styles.cell, { width: 170 }]}>
-              <Text>Harga Dasar Pertamina</Text>
+              <Text>
+                {data.is_pertamina === false
+                  ? "Harga Dasar"
+                  : "Harga Dasar Pertamina"}
+              </Text>
             </View>
             {hasPercentDiscount && (
               <View style={[a4Styles.cell, a4Styles.center, { width: 30 }]}>
@@ -3016,6 +3022,7 @@ export async function generateStandardQuotationPDF(
       product_name: q.product?.name || "-",
       delivery_address: q.delivery_address || "-",
       base_price: q.base_price || 0,
+      is_pertamina: q.custom_config?.pertamina ?? true,
       delivery_price: q.delivery_price || 0,
       min_order: q.minimum_order || 0,
       shrinkage: q.shrinkage_tolerance,

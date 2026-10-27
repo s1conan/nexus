@@ -147,6 +147,7 @@ export default function QuotationsPage() {
     bank_accounts: [] as any[],
     tax_details: [] as any[],
     delivery_taxable: false,
+    custom_config: { pertamina: true },
   }))
 
   const [selectedCompanyInfo, setSelectedCompanyInfo] = useState<any>(null)
@@ -394,6 +395,10 @@ export default function QuotationsPage() {
         bank_accounts: initialSelectedBanks,
         tax_details: mergedTaxes,
         delivery_taxable: item.delivery_taxable ?? false,
+        custom_config: {
+          ...(item.custom_config || {}),
+          pertamina: item.custom_config?.pertamina ?? true,
+        },
       })
     } else {
       if (!canInsert) return
@@ -468,6 +473,7 @@ export default function QuotationsPage() {
           enabled: false,
         })),
         delivery_taxable: false,
+        custom_config: { pertamina: true },
       })
     }
     setIsOpen(true)
@@ -548,7 +554,9 @@ export default function QuotationsPage() {
               }))
             ) ||
           (payload.delivery_taxable ?? false) !==
-            (editingItem.delivery_taxable ?? false)
+            (editingItem.delivery_taxable ?? false) ||
+          (payload.custom_config?.pertamina ?? true) !==
+            (editingItem.custom_config?.pertamina ?? true)
 
         if (hasDataChanged) {
           payload.status = "Draft"
@@ -1257,7 +1265,30 @@ export default function QuotationsPage() {
                           />
                         </div>
                         <div className="grid gap-2">
-                          <Label>{dict.LABEL_BASE_PRICE}</Label>
+                          <div className="flex items-center justify-between gap-2">
+                            <Label>{dict.LABEL_BASE_PRICE}</Label>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] leading-none text-muted-foreground">
+                                {dict.LABEL_PERTAMINA || "Pertamina"}
+                              </span>
+                              <Switch
+                                id="pertamina"
+                                size="sm"
+                                checked={
+                                  formData.custom_config.pertamina ?? true
+                                }
+                                onCheckedChange={(val) =>
+                                  setFormData({
+                                    ...formData,
+                                    custom_config: {
+                                      ...formData.custom_config,
+                                      pertamina: val,
+                                    },
+                                  })
+                                }
+                              />
+                            </div>
+                          </div>
                           <NumberInput
                             value={formData.base_price}
                             onChange={(val) =>

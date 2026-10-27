@@ -77,6 +77,9 @@ const EXCLUDED_FIELDS = new Set([
   "updated_at",
   "created_by",
   "content_hash",
+  // Presentation-only customization flags; excluding it keeps hashes of
+  // older documents valid after the column is added.
+  "custom_config",
 ])
 
 /**
