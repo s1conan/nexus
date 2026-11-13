@@ -1489,7 +1489,7 @@ export default function QuotationsPage() {
                                 {/* term - syarat */}
                                 <div className="flex items-center gap-2 md:contents">
                                   <Input
-                                    className="h-9 w-5/20 min-w-24 shrink-0 md:flex-none md:shrink-0"
+                                    className="h-9 w-4/20 min-w-24 shrink-0 md:flex-none md:shrink-0"
                                     placeholder={dict.LABEL_DISCOUNT_TERM1}
                                     value={d.label}
                                     onChange={(e) => {
@@ -1502,7 +1502,7 @@ export default function QuotationsPage() {
                                     }}
                                   />
                                   <Input
-                                    className="h-9 w-5/20 min-w-0 flex-1 md:flex-none md:shrink-0"
+                                    className="h-9 w-4/20 min-w-0 flex-1 md:flex-none md:shrink-0"
                                     placeholder={dict.LABEL_DISCOUNT_TERM2}
                                     value={d.delivery_address}
                                     onChange={(e) => {
@@ -1532,7 +1532,7 @@ export default function QuotationsPage() {
                                 </div>
                                 {/* percentage - price/L */}
                                 <div className="flex items-center gap-2 md:contents">
-                                  <div className="w-5/20 min-w-24 shrink-0 md:w-3/20 md:flex-none md:shrink-0">
+                                  <div className="w-5/20 min-w-24 shrink-0 md:flex-none md:shrink-0">
                                     <NumberInput
                                       value={
                                         Number(d.direct_price) > 0
