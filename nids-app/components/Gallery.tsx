@@ -142,9 +142,12 @@ export default function Gallery({
   const onResize = useCallback((entries: ResizeObserverEntry[]) => {
     const [entry] = entries
     if (entry) {
-      // Account for padding and scrollbar space
-      setContainerWidth(entry.contentRect.width - 32)
-      setContainerHeight(entry.contentRect.height - 32)
+      // contentRect already excludes the p-4 padding. Leave 4px for the 2px
+      // frame border + sub-pixel rounding so the page never overflows
+      // horizontally (which used to show a horizontal scrollbar as soon as the
+      // vertical scrollbar appeared).
+      setContainerWidth(Math.max(0, entry.contentRect.width - 4))
+      setContainerHeight(Math.max(0, entry.contentRect.height - 4))
     }
   }, [])
 
@@ -172,8 +175,11 @@ export default function Gallery({
   const hasMultipleImages = activeDoc && activeDoc.images.length > 1
 
   // Fit PDF to container width once per opened document.
-  // Waits until the container has been measured and a PDF is displayed,
-  // then never autofits again (manual zoom / window resize won't re-trigger).
+  // The container is measured from its content box and the scroll gutter is
+  // reserved on the canvas area, so this single measurement already accounts
+  // for the vertical scrollbar and the PDF never overflows horizontally.
+  // It must stay one-shot: re-fitting on every width change creates a
+  // scale ⇄ scrollbar feedback loop (the page remounts endlessly).
   useEffect(() => {
     if (activeDocIndex === null) {
       hasAutofitRef.current = false
@@ -204,9 +210,13 @@ export default function Gallery({
 
     // Measure container dimensions when page is rendered
     if (containerRef.current) {
-      const rect = containerRef.current.getBoundingClientRect()
-      setContainerWidth(rect.width - 32)
-      setContainerHeight(rect.height - 32)
+      // Same math as onResize: clientWidth/Height exclude the scrollbar and the
+      // reserved scroll gutter; subtract the p-4 padding (32px) and 4px for the
+      // frame border/rounding. getBoundingClientRect().width would ignore the
+      // scrollbar and fight the ResizeObserver value (fit/scrollbar loop).
+      const el = containerRef.current
+      setContainerWidth(Math.max(0, el.clientWidth - 36))
+      setContainerHeight(Math.max(0, el.clientHeight - 36))
 
       // Attach ResizeObserver if not already attached
       if (!resizeObserverRef.current) {
@@ -230,7 +240,9 @@ export default function Gallery({
       const pageHeightAtReference = REFERENCE_WIDTH * pageAspectRatio
       const scaleForWidth = containerWidth / REFERENCE_WIDTH
       const scaleForHeight = containerHeight / pageHeightAtReference
-      const newScale = Math.min(scaleForWidth, scaleForHeight) + 0.02
+      // Never exceed the width fit: the small height allowance must not
+      // reintroduce a horizontal scrollbar
+      const newScale = Math.min(scaleForWidth, scaleForHeight + 0.02)
       setScale(Math.max(0.4, newScale))
     }
   }
@@ -446,7 +458,7 @@ export default function Gallery({
           {/* PDF Canvas Area */}
           <div
             ref={containerRef}
-            className="custom-scrollbar w-full flex-1 overflow-auto p-4"
+            className="custom-scrollbar w-full flex-1 overflow-auto p-4 [scrollbar-gutter:stable]"
           >
             <div className="mx-auto h-fit w-fit border bg-white shadow-lg">
               <Document
