@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef, memo } from "react"
 import { useDictionary } from "@/components/dictionary-provider"
 import { SITE_CONFIG } from "@/lib/site-content"
 import { useAuth } from "@/components/auth-provider"
@@ -762,6 +762,34 @@ export default function QuotationsPage() {
     }
   }
 
+  // Table rows are memoized, so they need callbacks with a stable identity.
+  // The latest handlers are kept in a ref instead of re-created per render.
+  const rowHandlersRef = useRef({
+    open: handleOpenDialog,
+    print: handlePrint,
+    remove: handleDelete,
+    status: updateStatus,
+  })
+  useEffect(() => {
+    rowHandlersRef.current = {
+      open: handleOpenDialog,
+      print: handlePrint,
+      remove: handleDelete,
+      status: updateStatus,
+    }
+  })
+  const rowHandlers = useMemo(
+    () => ({
+      onOpen: (q: QuotationRowData, viewOnly?: boolean) =>
+        rowHandlersRef.current.open(q, viewOnly),
+      onPrint: (q: QuotationRowData) => rowHandlersRef.current.print(q),
+      onDelete: (id: string) => rowHandlersRef.current.remove(id),
+      onStatusChange: (id: string, status: string) =>
+        rowHandlersRef.current.status(id, status),
+    }),
+    []
+  )
+
   const handleDownload = (doc: any) => {
     const link = document.createElement("a")
     link.href = doc.pdf
@@ -937,46 +965,66 @@ export default function QuotationsPage() {
     }
   }
 
-  const editorVariables = [
-    { id: "quotation_number", label: dict.LABEL_QUOTATION_NUMBER },
-    { id: "quotation_date", label: dict.LABEL_QUOTATION_DATE },
-    { id: "expiry_date", label: dict.LABEL_EXPIRY_DATE },
-    { id: "company_name", label: dict.LABEL_COMPANY_NAME },
-    { id: "contact_person", label: dict.LABEL_CONTACT_PERSON },
-    { id: "product_name", label: dict.LABEL_PRODUCT_NAME },
-    { id: "delivery_address", label: dict.LABEL_DELIVERY_ADDRESS },
-    { id: "price", label: dict.LABEL_PRICE_PER_L },
-    { id: "delivery_price", label: dict.LABEL_DELIVERY_PER_L },
-    { id: "min_order", label: dict.LABEL_MIN_ORDER },
-    { id: "shrinkage", label: dict.LABEL_SHRINKAGE_TOLERANCE },
-    { id: "bank_accounts", label: dict.LABEL_BANK_ACCOUNTS },
-  ]
+  // Stable across renders so the four rich-text editors don't re-sync their
+  // variable capsules on every keystroke elsewhere in the form.
+  const editorVariables = useMemo(
+    () => [
+      { id: "quotation_number", label: dict.LABEL_QUOTATION_NUMBER },
+      { id: "quotation_date", label: dict.LABEL_QUOTATION_DATE },
+      { id: "expiry_date", label: dict.LABEL_EXPIRY_DATE },
+      { id: "company_name", label: dict.LABEL_COMPANY_NAME },
+      { id: "contact_person", label: dict.LABEL_CONTACT_PERSON },
+      { id: "product_name", label: dict.LABEL_PRODUCT_NAME },
+      { id: "delivery_address", label: dict.LABEL_DELIVERY_ADDRESS },
+      { id: "price", label: dict.LABEL_PRICE_PER_L },
+      { id: "delivery_price", label: dict.LABEL_DELIVERY_PER_L },
+      { id: "min_order", label: dict.LABEL_MIN_ORDER },
+      { id: "shrinkage", label: dict.LABEL_SHRINKAGE_TOLERANCE },
+      { id: "bank_accounts", label: dict.LABEL_BANK_ACCOUNTS },
+    ],
+    [dict]
+  )
 
-  const variableValues = {
-    quotation_number: formData.quotation_number,
-    quotation_date: formData.quotation_date
-      ? format(new Date(formData.quotation_date), "dd MMMM yyyy")
-      : "",
-    expiry_date: formData.expiry_date
-      ? format(new Date(formData.expiry_date), "dd MMMM yyyy")
-      : "",
-    company_name: selectedCompanyInfo?.name || "",
-    contact_person:
-      selectedCompanyInfo?.contact_person ||
-      selectedCompanyInfo?.details?.contact_person ||
-      "",
-    product_name:
-      selectedProductInfo?.name ||
-      (selectedProductInfo?.sku
-        ? `${selectedProductInfo.sku} - ${selectedProductInfo.name}`
-        : ""),
-    delivery_address: formData.delivery_address || "",
-    price: new Intl.NumberFormat().format(formData.base_price),
-    delivery_price: new Intl.NumberFormat().format(formData.delivery_price),
-    min_order: new Intl.NumberFormat().format(formData.minimum_order),
-    shrinkage: formData.shrinkage_tolerance.toString(),
-    bank_accounts: formData.bank_accounts.map((b) => b.name).join(", "),
-  }
+  const variableValues = useMemo(
+    () => ({
+      quotation_number: formData.quotation_number,
+      quotation_date: formData.quotation_date
+        ? format(new Date(formData.quotation_date), "dd MMMM yyyy")
+        : "",
+      expiry_date: formData.expiry_date
+        ? format(new Date(formData.expiry_date), "dd MMMM yyyy")
+        : "",
+      company_name: selectedCompanyInfo?.name || "",
+      contact_person:
+        selectedCompanyInfo?.contact_person ||
+        selectedCompanyInfo?.details?.contact_person ||
+        "",
+      product_name:
+        selectedProductInfo?.name ||
+        (selectedProductInfo?.sku
+          ? `${selectedProductInfo.sku} - ${selectedProductInfo.name}`
+          : ""),
+      delivery_address: formData.delivery_address || "",
+      price: new Intl.NumberFormat().format(formData.base_price),
+      delivery_price: new Intl.NumberFormat().format(formData.delivery_price),
+      min_order: new Intl.NumberFormat().format(formData.minimum_order),
+      shrinkage: formData.shrinkage_tolerance.toString(),
+      bank_accounts: formData.bank_accounts.map((b) => b.name).join(", "),
+    }),
+    [
+      formData.quotation_number,
+      formData.quotation_date,
+      formData.expiry_date,
+      formData.delivery_address,
+      formData.base_price,
+      formData.delivery_price,
+      formData.minimum_order,
+      formData.shrinkage_tolerance,
+      formData.bank_accounts,
+      selectedCompanyInfo,
+      selectedProductInfo,
+    ]
+  )
 
   // Calculation logic for Quotation Unit Price
   const totals = useMemo(() => {
@@ -1885,180 +1933,21 @@ export default function QuotationsPage() {
               </TableRow>
             ) : (
               quotations.map((q) => (
-                <TableRow
+                <QuotationRow
                   key={q.id}
-                  className={cn(
-                    "group cursor-pointer",
-                    updatedRowId === q.id && "animate-row-highlight"
-                  )}
-                  onDoubleClick={() => handleOpenDialog(q, true)}
-                  onAnimationEnd={() => {
-                    if (updatedRowId === q.id) setUpdatedRowId(null)
-                  }}
-                >
-                  <TableCell className="font-medium">
-                    {/* Mobile: stacked layout */}
-                    <div className="flex flex-col gap-1.5 md:hidden">
-                      <div className="flex items-center justify-between gap-2">
-                        <span>{q.quotation_number}</span>
-                        <span
-                          className={cn(
-                            "inline-flex items-center justify-center rounded-full border px-2 py-1 text-[10px] font-bold uppercase",
-                            getStatusBadgeClass(q.status)
-                          )}
-                        >
-                          {q.status}
-                        </span>
-                      </div>
-                      <span>{q.company?.name || "-"}</span>
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="text-muted-foreground">
-                          {format(new Date(q.quotation_date), "dd MMM yyyy")}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {format(new Date(q.expiry_date), "dd MMM yyyy")}
-                        </span>
-                        <span className="text-[10px] font-bold text-muted-foreground">
-                          {q.expiry_days} days left
-                        </span>
-                      </div>
-                    </div>
-                    {/* Desktop */}
-                    <span className="hidden md:inline">
-                      {q.quotation_number}
-                    </span>
-                  </TableCell>
-                  <TableCell className="max-md:hidden">
-                    <span className="text-foreground">
-                      {q.company?.name || "-"}
-                    </span>
-                    <span className="ml-2 text-muted-foreground">
-                      ( {q.company?.nickname || "-"} )
-                    </span>
-                  </TableCell>
-                  <TableCell className="font-mono text-xs max-md:hidden">
-                    {q.product?.sku || "-"}
-                  </TableCell>
-                  <TableCell className="text-center max-md:hidden">
-                    {format(new Date(q.quotation_date), "dd MMM yyyy")}
-                  </TableCell>
-                  <TableCell className="text-center max-md:hidden">
-                    <div>{format(new Date(q.expiry_date), "dd MMM yyyy")}</div>
-                    <div className="text-[10px] text-muted-foreground">
-                      {q.expiry_days} days left
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right font-mono max-md:hidden">
-                    {new Intl.NumberFormat(
-                      lang === "id" ? "id-ID" : "en-US"
-                    ).format(q.minimum_order)}
-                  </TableCell>
-                  <TableCell className="text-center align-middle max-md:hidden">
-                    <div
-                      className={cn(
-                        "inline-flex w-20 items-center justify-center rounded-full border px-2 py-1 text-[10px] font-bold uppercase",
-                        getStatusBadgeClass(q.status)
-                      )}
-                    >
-                      {q.status}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        variant="table_action"
-                        size="sm"
-                        onClick={() => handleOpenDialog(q)}
-                        disabled={!canEdit || q.status === "Processed"}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        variant="table_action"
-                        size="sm"
-                        onClick={() => handlePrint(q)}
-                        disabled={!canPrint}
-                      >
-                        <Printer className="size-4" />
-                      </Button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="secondary"
-                            size="icon"
-                            className="size-8"
-                            disabled={
-                              q.status === "Processed" ||
-                              (!canEdit && !canDelete)
-                            }
-                          >
-                            <ChevronDown className="size-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuSub>
-                            <DropdownMenuSubTrigger>
-                              <CheckCircle2 className="mr-2 size-4" /> Status
-                            </DropdownMenuSubTrigger>
-                            <DropdownMenuPortal>
-                              <DropdownMenuSubContent>
-                                <DropdownMenuItem
-                                  onClick={() => updateStatus(q.id, "Draft")}
-                                  disabled={!canEdit || !canDelete}
-                                  className="font-medium text-zinc-600 dark:text-zinc-400"
-                                >
-                                  Draft
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => updateStatus(q.id, "Sent")}
-                                  disabled={!canEdit || !canDelete}
-                                  className="font-medium text-amber-600 dark:text-amber-400"
-                                >
-                                  Sent
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => updateStatus(q.id, "Accepted")}
-                                  disabled={!canEdit}
-                                  className="font-medium text-emerald-600 dark:text-emerald-400"
-                                >
-                                  Accepted
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => updateStatus(q.id, "Rejected")}
-                                  disabled={!canEdit}
-                                  className="font-medium text-rose-600 dark:text-rose-400"
-                                >
-                                  Rejected
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() =>
-                                    updateStatus(q.id, "Processed")
-                                  }
-                                  disabled={!canEdit || !canDelete}
-                                  className="font-medium text-blue-600 dark:text-blue-400"
-                                >
-                                  Processed
-                                </DropdownMenuItem>
-                              </DropdownMenuSubContent>
-                            </DropdownMenuPortal>
-                          </DropdownMenuSub>
-                          {canDelete && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                className="text-destructive"
-                                onClick={() => handleDelete(q.id)}
-                              >
-                                <Trash2 className="mr-2 size-4" />{" "}
-                                {dict.BUTTON_DELETE}
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </TableCell>
-                </TableRow>
+                  q={q as QuotationRowData}
+                  lang={lang}
+                  highlighted={updatedRowId === q.id}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
+                  canPrint={canPrint}
+                  deleteLabel={dict.BUTTON_DELETE}
+                  onOpen={rowHandlers.onOpen}
+                  onPrint={rowHandlers.onPrint}
+                  onDelete={rowHandlers.onDelete}
+                  onStatusChange={rowHandlers.onStatusChange}
+                  onHighlightEnd={setUpdatedRowId}
+                />
               ))
             )}
 
@@ -2153,3 +2042,217 @@ export default function QuotationsPage() {
     </div>
   )
 }
+
+type QuotationRowData = {
+  id: string
+  quotation_number: string
+  status: string
+  quotation_date: string
+  expiry_date: string
+  expiry_days: number
+  minimum_order: number
+  company?: {
+    name?: string | null
+    nickname?: string | null
+  } | null
+  product?: { sku?: string | null } | null
+}
+
+/**
+ * Memoized table row: editing the quotation form must not re-render every row,
+ * so the row only re-renders when its own data/perms/highlight change. Callers
+ * must pass stable callbacks (see `rowHandlers` in the page).
+ */
+const QuotationRow = memo(function QuotationRow({
+  q,
+  lang,
+  highlighted,
+  canEdit,
+  canDelete,
+  canPrint,
+  deleteLabel,
+  onOpen,
+  onPrint,
+  onDelete,
+  onStatusChange,
+  onHighlightEnd,
+}: {
+  q: QuotationRowData
+  lang: string
+  highlighted: boolean
+  canEdit: boolean
+  canDelete: boolean
+  canPrint: boolean
+  deleteLabel: string
+  onOpen: (q: QuotationRowData, viewOnly?: boolean) => void
+  onPrint: (q: QuotationRowData) => void
+  onDelete: (id: string) => void
+  onStatusChange: (id: string, status: string) => void
+  onHighlightEnd: (value: null) => void
+}) {
+  return (
+    <TableRow
+      className={cn(
+        "group cursor-pointer",
+        highlighted && "animate-row-highlight"
+      )}
+      onDoubleClick={() => onOpen(q, true)}
+      onAnimationEnd={() => {
+        if (highlighted) onHighlightEnd(null)
+      }}
+    >
+      <TableCell className="font-medium">
+        {/* Mobile: stacked layout */}
+        <div className="flex flex-col gap-1.5 md:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <span>{q.quotation_number}</span>
+            <span
+              className={cn(
+                "inline-flex items-center justify-center rounded-full border px-2 py-1 text-[10px] font-bold uppercase",
+                getStatusBadgeClass(q.status)
+              )}
+            >
+              {q.status}
+            </span>
+          </div>
+          <span>{q.company?.name || "-"}</span>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-muted-foreground">
+              {format(new Date(q.quotation_date), "dd MMM yyyy")}
+            </span>
+            <span className="text-muted-foreground">
+              {format(new Date(q.expiry_date), "dd MMM yyyy")}
+            </span>
+            <span className="text-[10px] font-bold text-muted-foreground">
+              {q.expiry_days} days left
+            </span>
+          </div>
+        </div>
+        {/* Desktop */}
+        <span className="hidden md:inline">{q.quotation_number}</span>
+      </TableCell>
+      <TableCell className="max-md:hidden">
+        <span className="text-foreground">{q.company?.name || "-"}</span>
+        <span className="ml-2 text-muted-foreground">
+          ( {q.company?.nickname || "-"} )
+        </span>
+      </TableCell>
+      <TableCell className="font-mono text-xs max-md:hidden">
+        {q.product?.sku || "-"}
+      </TableCell>
+      <TableCell className="text-center max-md:hidden">
+        {format(new Date(q.quotation_date), "dd MMM yyyy")}
+      </TableCell>
+      <TableCell className="text-center max-md:hidden">
+        <div>{format(new Date(q.expiry_date), "dd MMM yyyy")}</div>
+        <div className="text-[10px] text-muted-foreground">
+          {q.expiry_days} days left
+        </div>
+      </TableCell>
+      <TableCell className="text-right font-mono max-md:hidden">
+        {new Intl.NumberFormat(lang === "id" ? "id-ID" : "en-US").format(
+          q.minimum_order
+        )}
+      </TableCell>
+      <TableCell className="text-center align-middle max-md:hidden">
+        <div
+          className={cn(
+            "inline-flex w-20 items-center justify-center rounded-full border px-2 py-1 text-[10px] font-bold uppercase",
+            getStatusBadgeClass(q.status)
+          )}
+        >
+          {q.status}
+        </div>
+      </TableCell>
+      <TableCell className="text-right">
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            variant="table_action"
+            size="sm"
+            onClick={() => onOpen(q)}
+            disabled={!canEdit || q.status === "Processed"}
+          >
+            <Pencil className="size-4" />
+          </Button>
+          <Button
+            variant="table_action"
+            size="sm"
+            onClick={() => onPrint(q)}
+            disabled={!canPrint}
+          >
+            <Printer className="size-4" />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="secondary"
+                size="icon"
+                className="size-8"
+                disabled={q.status === "Processed" || (!canEdit && !canDelete)}
+              >
+                <ChevronDown className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <CheckCircle2 className="mr-2 size-4" /> Status
+                </DropdownMenuSubTrigger>
+                <DropdownMenuPortal>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuItem
+                      onClick={() => onStatusChange(q.id, "Draft")}
+                      disabled={!canEdit || !canDelete}
+                      className="font-medium text-zinc-600 dark:text-zinc-400"
+                    >
+                      Draft
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => onStatusChange(q.id, "Sent")}
+                      disabled={!canEdit || !canDelete}
+                      className="font-medium text-amber-600 dark:text-amber-400"
+                    >
+                      Sent
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => onStatusChange(q.id, "Accepted")}
+                      disabled={!canEdit}
+                      className="font-medium text-emerald-600 dark:text-emerald-400"
+                    >
+                      Accepted
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => onStatusChange(q.id, "Rejected")}
+                      disabled={!canEdit}
+                      className="font-medium text-rose-600 dark:text-rose-400"
+                    >
+                      Rejected
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => onStatusChange(q.id, "Processed")}
+                      disabled={!canEdit || !canDelete}
+                      className="font-medium text-blue-600 dark:text-blue-400"
+                    >
+                      Processed
+                    </DropdownMenuItem>
+                  </DropdownMenuSubContent>
+                </DropdownMenuPortal>
+              </DropdownMenuSub>
+              {canDelete && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive"
+                    onClick={() => onDelete(q.id)}
+                  >
+                    <Trash2 className="mr-2 size-4" /> {deleteLabel}
+                  </DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </TableCell>
+    </TableRow>
+  )
+})
