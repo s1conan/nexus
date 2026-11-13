@@ -93,6 +93,26 @@ const Gallery = dynamic(() => import("@/components/Gallery"), { ssr: false })
 
 type FieldFlag = "low" | "warning"
 
+/**
+ * A quotation can define several discount rows that share the same label.
+ * The term-of-payment picker is keyed by label, and Radix `Select` also renders
+ * a hidden native <select> keyed by value, so duplicates break React's key
+ * uniqueness ("Encountered two children with the same key"). Keep the first row
+ * per label and drop rows without a label, since Radix rejects an empty item
+ * value.
+ */
+function uniqueDiscountTerms(
+  discounts: { label?: string | null }[] | null | undefined
+) {
+  const seen = new Set<string>()
+  return (discounts || []).filter((d) => {
+    const label = (d?.label || "").trim()
+    if (!label || seen.has(label)) return false
+    seen.add(label)
+    return true
+  })
+}
+
 export default function SalesOrdersPage() {
   const { dict, lang } = useDictionary()
   const { hasPermission, loading: authLoading } = useAuth()
@@ -222,7 +242,7 @@ export default function SalesOrdersPage() {
   const handleQuotationSelect = (qId: string, quote?: any) => {
     if (quote) {
       setSelectedQuotationInfo(quote)
-      setAvailableDiscounts(quote.discounts || [])
+      setAvailableDiscounts(uniqueDiscountTerms(quote.discounts))
 
       // AI import: the extracted values are authoritative — linking a
       // quotation must not auto-fill or overwrite any field
@@ -447,7 +467,7 @@ export default function SalesOrdersPage() {
       setSelectedCompanyInfo(item.company)
       setSelectedProductInfo(item.product)
       setSelectedQuotationInfo(item.quotation)
-      setAvailableDiscounts(item.quotation?.discounts || [])
+      setAvailableDiscounts(uniqueDiscountTerms(item.quotation?.discounts))
 
       // Merge saved taxes with current global taxes
       const savedTaxes = Array.isArray(item.tax_details) ? item.tax_details : []
@@ -1584,8 +1604,8 @@ export default function SalesOrdersPage() {
                                   />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {availableDiscounts.map((d, idx) => (
-                                    <SelectItem key={idx} value={d.label}>
+                                  {availableDiscounts.map((d) => (
+                                    <SelectItem key={d.label} value={d.label}>
                                       {d.label}
                                     </SelectItem>
                                   ))}
