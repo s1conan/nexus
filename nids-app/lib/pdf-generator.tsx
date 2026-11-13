@@ -619,14 +619,25 @@ const QuotationDocument = ({
   company: CompanyInfo
   data: QuotationData
 }) => {
-  const hasDeliveryAddress = data.discounts.some((d) => d.delivery_address)
+  // A quotation may be saved without any pricing tiers. Fall back to a
+  // single unlabelled column so prices still print in the PDF.
+  const pricingTiers: QuotationData["discounts"] =
+    data.discounts.length > 0
+      ? data.discounts
+      : [
+          {
+            label: "",
+            value: 0,
+            direct_price: 0,
+            delivery_address: "",
+            delivery_cost: 0,
+          },
+        ]
+  const hasDeliveryAddress = pricingTiers.some((d) => d.delivery_address)
   const headerHeight = hasDeliveryAddress ? 28 : 18
   const shrinkageEnabled =
     !!data.shrinkage_in_price && Number(data.shrinkage) > 0
-  // % column is always rendered for uniformity (tax rates need it even
-  // when all discount tiers are direct prices); it stays blank otherwise.
-  const hasPercentDiscount = true
-  const columns = data.discounts.map((d) => {
+  const columns = pricingTiers.map((d) => {
     const isDirect = Number(d?.direct_price) > 0 || Number(d.value) > 100
     const directPrice = isDirect
       ? Number(d?.direct_price) > 0
@@ -647,7 +658,7 @@ const QuotationDocument = ({
   const discountColumnWidth = Math.max(
     65,
     Math.max(
-      ...data.discounts.map((d) => {
+      ...pricingTiers.map((d) => {
         const isDirect = Number(d?.direct_price) > 0 || Number(d.value) > 100
         return isDirect
           ? `${d.label} ${formatNumber(
@@ -660,6 +671,16 @@ const QuotationDocument = ({
       10
     ) * 6
   )
+  // A tier only carries a real percentage discount when it is not a direct
+  // (all-in) price and its percentage is greater than zero.
+  const hasDiscount = columns.some((c) => !c.isDirect && Number(c.d.value) > 0)
+  // "Harga Dasar (Pertamina)" only makes sense when a discount percentage or
+  // shrinkage actually modifies the base price. Direct (all-in) prices replace
+  // the base price entirely, so they don't need it either.
+  const showBasePriceRow = hasDiscount || shrinkageEnabled
+  // "%" column is only needed for discount percentages and tax rates.
+  const hasPercentDiscount =
+    hasDiscount || (data.tax_details || []).some((t) => t.enabled)
 
   const replacements: Record<string, string> = {
     quotation_number: data.quotation_number,
@@ -773,7 +794,7 @@ const QuotationDocument = ({
                 <Text>%</Text>
               </View>
             )}
-            {data.discounts.map((d, i) => {
+            {pricingTiers.map((d, i) => {
               const isDirect =
                 Number(d?.direct_price) > 0 || Number(d.value) > 100
               return (
@@ -786,7 +807,9 @@ const QuotationDocument = ({
                   ]}
                 >
                   <Text>
-                    {isDirect ? `${d.label}` : `${d.label} ${d.value}%`}
+                    {isDirect || Number(d.value) <= 0
+                      ? d.label
+                      : `${d.label} ${d.value}%`}
                   </Text>
                   {d.delivery_address && (
                     <Text style={{ fontSize: 8 }}>({d.delivery_address})</Text>
@@ -795,33 +818,35 @@ const QuotationDocument = ({
               )
             })}
           </View>
-          <View style={a4Styles.tableRow}>
-            <View style={[a4Styles.cell, { width: 170 }]}>
-              <Text>
-                {data.is_pertamina === false
-                  ? "Harga Dasar"
-                  : "Harga Dasar Pertamina"}
-              </Text>
+          {showBasePriceRow && (
+            <View style={a4Styles.tableRow}>
+              <View style={[a4Styles.cell, { width: 170 }]}>
+                <Text>
+                  {data.is_pertamina === false
+                    ? "Harga Dasar"
+                    : "Harga Dasar Pertamina"}
+                </Text>
+              </View>
+              {hasPercentDiscount && (
+                <View style={[a4Styles.cell, a4Styles.center, { width: 30 }]}>
+                  <Text> </Text>
+                </View>
+              )}
+              {pricingTiers.map((_, i) => (
+                <View
+                  key={i}
+                  style={[
+                    a4Styles.cell,
+                    a4Styles.right,
+                    { width: discountColumnWidth },
+                  ]}
+                >
+                  <Text>{formatNumber(data.base_price)}</Text>
+                </View>
+              ))}
             </View>
-            {hasPercentDiscount && (
-              <View style={[a4Styles.cell, a4Styles.center, { width: 30 }]}>
-                <Text> </Text>
-              </View>
-            )}
-            {data.discounts.map((_, i) => (
-              <View
-                key={i}
-                style={[
-                  a4Styles.cell,
-                  a4Styles.right,
-                  { width: discountColumnWidth },
-                ]}
-              >
-                <Text>{formatNumber(data.base_price)}</Text>
-              </View>
-            ))}
-          </View>
-          {hasPercentDiscount && (
+          )}
+          {hasDiscount && (
             <View style={a4Styles.tableRow}>
               <View style={[a4Styles.cell, { width: 170 }]}>
                 <Text>Discount</Text>
@@ -922,7 +947,7 @@ const QuotationDocument = ({
             ))}
           </View>
           {data.delivery_taxable &&
-            data.discounts.some((d) => Number(d.delivery_cost) > 0) && (
+            pricingTiers.some((d) => Number(d.delivery_cost) > 0) && (
               <View style={a4Styles.tableRow}>
                 <View style={[a4Styles.cell, { width: 170 }]}>
                   <Text>Biaya Pengiriman</Text>
@@ -938,7 +963,7 @@ const QuotationDocument = ({
                     <Text> </Text>
                   </View>
                 )}
-                {data.discounts.map((d, i) => (
+                {pricingTiers.map((d, i) => (
                   <View
                     key={i}
                     style={[
@@ -966,9 +991,11 @@ const QuotationDocument = ({
                       : ""}
                   </Text>
                 </View>
-                <View style={[a4Styles.cell, a4Styles.center, { width: 30 }]}>
-                  <Text>{tax.rate}%</Text>
-                </View>
+                {hasPercentDiscount && (
+                  <View style={[a4Styles.cell, a4Styles.center, { width: 30 }]}>
+                    <Text>{tax.rate}%</Text>
+                  </View>
+                )}
                 {columns.map((c, i) => {
                   const taxableBase =
                     c.baseABS +
@@ -995,7 +1022,7 @@ const QuotationDocument = ({
               </View>
             ))}
           {!data.delivery_taxable &&
-            data.discounts.some((d) => Number(d.delivery_cost) > 0) && (
+            pricingTiers.some((d) => Number(d.delivery_cost) > 0) && (
               <View style={a4Styles.tableRow}>
                 <View style={[a4Styles.cell, { width: 170 }]}>
                   <Text>Biaya Pengiriman</Text>
@@ -1011,7 +1038,7 @@ const QuotationDocument = ({
                     <Text> </Text>
                   </View>
                 )}
-                {data.discounts.map((d, i) => (
+                {pricingTiers.map((d, i) => (
                   <View
                     key={i}
                     style={[
