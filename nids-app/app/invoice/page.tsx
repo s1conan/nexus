@@ -588,9 +588,11 @@ export default function InvoicePage() {
   )
 
   /**
-   * DOs already covered by another live invoice for the same SO. An SO-mode
+   * DOs already covered by another issued invoice for the same SO. An SO-mode
    * invoice (empty `do_ids`) covers every DO of its SO, so it counts as a
-   * blanket cover. Returns `null` when the whole SO is covered.
+   * blanket cover. Draft invoices are ignored: only Sent/Partial/Paid have
+   * claimed their deliveries as invoiced. Returns `null` when the whole SO is
+   * covered.
    */
   const getOtherInvoiceCoveredDoIds = useCallback(
     async (soId: string, excludeInvoiceId?: string) => {
@@ -599,7 +601,7 @@ export default function InvoicePage() {
         .from("invoices")
         .select("id, do_ids")
         .eq("so_id", soId)
-        .neq("status", "Cancelled")
+        .in("status", ["Sent", "Partial", "Paid"])
       if (excludeInvoiceId) query = query.neq("id", excludeInvoiceId)
       const { data } = await query
       const covered = new Set<string>()
@@ -616,9 +618,10 @@ export default function InvoicePage() {
 
   /**
    * Reconciles which DOs this invoice holds as "Invoiced": reverts the ones it
-   * no longer covers (unless another live invoice still covers them) and marks
-   * every covered DO that is still Shipped/Delivered, so an already-invoiced or
-   * cancelled DO is never overridden.
+   * no longer covers (unless another issued invoice still covers them) and
+   * marks every covered DO that is still Shipped/Delivered, so an
+   * already-invoiced or cancelled DO is never overridden. Draft invoices have
+   * not been issued, so they never claim deliveries.
    */
   const syncDeliveryStatuses = useCallback(
     async ({
@@ -626,12 +629,14 @@ export default function InvoicePage() {
       prevDoIds,
       nextDoIds,
       cancelled,
+      invoiceStatus,
       excludeInvoiceId,
     }: {
       soId?: string
       prevDoIds: string[]
       nextDoIds: string[]
       cancelled?: boolean
+      invoiceStatus?: string
       excludeInvoiceId?: string
     }) => {
       const errors: string[] = []
@@ -640,7 +645,9 @@ export default function InvoicePage() {
       // Marking is status-driven, not diff-driven: every covered DO that is
       // still Shipped/Delivered becomes Invoiced. This also repairs legacy
       // SO-mode invoices that were saved before they tracked their DOs.
-      const toInvoice = cancelled ? [] : nextDoIds
+      // A Draft invoice is not issued yet, so it leaves deliveries untouched.
+      const toInvoice =
+        cancelled || invoiceStatus === "Draft" ? [] : nextDoIds
       const toRevert = [...prev].filter((id) => !next.has(id))
 
       if (toRevert.length > 0) {
@@ -1143,6 +1150,7 @@ export default function InvoicePage() {
         prevDoIds,
         nextDoIds,
         cancelled: payload.status === "Cancelled",
+        invoiceStatus: payload.status,
         excludeInvoiceId: editingItem?.id,
       })
       if (doErrors.length > 0) {
@@ -1283,6 +1291,7 @@ export default function InvoicePage() {
         prevDoIds: wasCancelled ? [] : coverage,
         nextDoIds: nowCancelled ? [] : coverage,
         cancelled: nowCancelled,
+        invoiceStatus: status,
         excludeInvoiceId: id,
       })
       if (doErrors.length > 0) {

@@ -122,6 +122,33 @@ const buildDoGridColumns = (rows: { do_number?: string | null }[]) => {
     .join(" ")
 }
 
+// Invoices in these statuses have been issued to the customer. Draft ones have
+// not, so they must not claim a delivery as invoiced.
+const INVOICE_COVERAGE_STATUSES = ["Sent", "Partial", "Paid"]
+
+/**
+ * True when an issued invoice already covers this DO's SO. SO-mode invoices
+ * store an empty `do_ids` (they cover every delivery of the SO), so an empty
+ * list counts as a blanket cover. Any lookup failure returns false so a
+ * delivery confirmation is never blocked by invoice data.
+ */
+const hasActiveInvoiceCoverage = async (
+  supabase: ReturnType<typeof createClient>,
+  doItem: { id?: string; so_id?: string | null } | null | undefined
+) => {
+  if (!doItem?.so_id) return false
+  const { data, error } = await supabase
+    .from("invoices")
+    .select("id, do_ids")
+    .eq("so_id", doItem.so_id)
+    .in("status", INVOICE_COVERAGE_STATUSES)
+  if (error) return false
+  return (data || []).some((inv: { do_ids?: unknown }) => {
+    const ids = Array.isArray(inv.do_ids) ? inv.do_ids : []
+    return ids.length === 0 || (!!doItem.id && ids.includes(doItem.id))
+  })
+}
+
 const DoNumber = ({
   value,
   columns,
@@ -1026,10 +1053,15 @@ export default function DeliveryOrdersPage() {
     const item = orders.find((o) => o.id === id)
     const companyName = item?.company?.name || ""
     try {
+      // Delivering a DO whose SO already carries an issued invoice makes it
+      // invoiced on arrival, so the two documents never disagree.
+      const nextStatus = (await hasActiveInvoiceCoverage(supabase, item))
+        ? "Invoiced"
+        : "Delivered"
       const { error } = await supabase
         .from("delivery_orders")
         .update({
-          status: "Delivered",
+          status: nextStatus,
           received_quantity,
           delivered_date,
         })
@@ -1039,7 +1071,7 @@ export default function DeliveryOrdersPage() {
       refresh()
       notify.success(
         dict.MSG_DO_STATUS_UPDATED.replace("%data%", docLabel),
-        dict.MSG_SUCCESS_STATUS_DESC.replace("%status%", "[Delivered]").replace(
+        dict.MSG_SUCCESS_STATUS_DESC.replace("%status%", `[${nextStatus}]`).replace(
           "%company%",
           `[${companyName}]`
         ),

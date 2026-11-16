@@ -105,7 +105,7 @@ export default function DeliveryReportPage() {
       0
     )
     const delivered = filteredOrders.filter(
-      (o) => o.status === "Delivered"
+      (o) => o.status === "Delivered" || o.status === "Invoiced"
     ).length
     const shipped = filteredOrders.filter((o) => o.status === "Shipped").length
     const pending = filteredOrders.filter(
