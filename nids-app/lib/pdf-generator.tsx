@@ -2948,13 +2948,75 @@ export async function generateStandardInvoicePDF(
   )
 }
 
+/**
+ * Re-encodes a PDF image asset (letterhead) into a smaller JPEG before it is
+ * embedded. The letterhead PNG is ~600 KB, roughly 73% of the generated
+ * quotation PDF; that PDF is then base64-encoded into the /api/send-email
+ * payload, so trimming it keeps document emails small.
+ *
+ * Best-effort: returns the original source on any failure, when the asset is
+ * already small, or when it is already a data URI.
+ */
+async function shrinkImageForPdf(
+  src: string | undefined,
+  {
+    maxWidth = 1600,
+    quality = 0.92,
+  }: { maxWidth?: number; quality?: number } = {}
+): Promise<string | undefined> {
+  if (
+    !src ||
+    src.startsWith("data:") ||
+    typeof document === "undefined" ||
+    typeof createImageBitmap === "undefined"
+  ) {
+    return src
+  }
+
+  try {
+    const res = await fetch(src, { cache: "force-cache" })
+    if (!res.ok) return src
+
+    const blob = await res.blob()
+    if (blob.size <= 160 * 1024) return src
+
+    const bitmap = await createImageBitmap(blob)
+    const scale = Math.min(1, maxWidth / bitmap.width)
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const ctx = canvas.getContext("2d")
+    if (!ctx) {
+      bitmap.close?.()
+      return src
+    }
+
+    // PDF pages are white; flattening prevents black transparency artifacts.
+    ctx.fillStyle = "#ffffff"
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close?.()
+
+    const dataUrl = canvas.toDataURL("image/jpeg", quality)
+    const encodedBytes = Math.round(
+      ((dataUrl.length - dataUrl.indexOf(",") - 1) * 3) / 4
+    )
+    return encodedBytes < blob.size ? dataUrl : src
+  } catch {
+    return src
+  }
+}
+
 async function generateQuotationPDFReact(
   company: CompanyInfo,
   data: QuotationData,
   options: { save?: boolean; output?: "datauri" | "blob" } = { save: true },
   contentHash?: string
 ) {
-  const processedCompany = { ...company }
+  const processedCompany = {
+    ...company,
+    header_url: await shrinkImageForPdf(company.header_url),
+  }
   let qrCodeDataUrl: string | undefined = undefined
   if (data.id) {
     try {

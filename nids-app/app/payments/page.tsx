@@ -53,7 +53,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { cn, constructMultiWordSearch } from "@/lib/utils"
+import { cn, constructMultiWordSearch, readJsonResponse } from "@/lib/utils"
 import { getStatusBadgeClass } from "@/lib/status-styles"
 import { SectionLoader } from "@/components/section-loader"
 import { notify } from "@/lib/notifications"
@@ -646,7 +646,10 @@ export default function PaymentsPage() {
           attachments,
         }),
       })
-      const result = await res.json()
+      const result = await readJsonResponse<{
+        success?: boolean
+        error?: string
+      }>(res, "Email API")
       if (result.success) {
         notify.success(
           dict.MSG_EMAIL_SENT_SUCCESS || "Email Sent",
@@ -657,7 +660,9 @@ export default function PaymentsPage() {
           undefined,
           true
         )
-      } else throw new Error(result.error)
+      } else {
+        throw new Error(result.error || "Email API did not confirm the send.")
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err)
       notify.error(dict.ERR_EMAIL_FAILED, message, aiTranslate(message))

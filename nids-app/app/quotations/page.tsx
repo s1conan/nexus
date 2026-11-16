@@ -60,7 +60,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { cn, constructMultiWordSearch } from "@/lib/utils"
+import { cn, constructMultiWordSearch, readJsonResponse } from "@/lib/utils"
 import { getStatusBadgeClass } from "@/lib/status-styles"
 import { SectionLoader } from "@/components/section-loader"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -949,7 +949,10 @@ export default function QuotationsPage() {
           attachments,
         }),
       })
-      const result = await res.json()
+      const result = await readJsonResponse<{
+        success?: boolean
+        error?: string
+      }>(res, "Email API")
       if (result.success) {
         notify.success(
           dict.MSG_EMAIL_SENT_SUCCESS,
@@ -959,7 +962,9 @@ export default function QuotationsPage() {
         )
         // Automatically set status to Sent
         updateStatus(q.id, "Sent")
-      } else throw new Error(result.error)
+      } else {
+        throw new Error(result.error || "Email API did not confirm the send.")
+      }
     } catch (err: any) {
       notify.error(dict.ERR_EMAIL_FAILED, err.message, aiTranslate(err.message))
     }

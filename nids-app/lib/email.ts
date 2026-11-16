@@ -1,6 +1,25 @@
 import { Resend } from "resend"
 
-const resend = new Resend(process.env.RESEND_API_KEY)
+let resendClient: Resend | null = null
+
+/**
+ * Resolve the Resend client lazily. Creating it at module scope throws when
+ * RESEND_API_KEY is missing, which happens while the route module is being
+ * imported — before the handler's try/catch can run — and Next/Vercel then
+ * answers with an HTML 500 page instead of our JSON error.
+ */
+function getResendClient() {
+  const apiKey = process.env.RESEND_API_KEY
+
+  if (!apiKey) {
+    throw new Error(
+      "RESEND_API_KEY is not configured on the server. Add it to the environment variables and redeploy."
+    )
+  }
+
+  if (!resendClient) resendClient = new Resend(apiKey)
+  return resendClient
+}
 
 interface SendEmailOptions {
   to: string | string[]
@@ -81,7 +100,7 @@ export async function sendEmail({
         "Nexus <onboarding@nids.anugerahbuanasriwijaya.co.id>"
       : from || process.env.RESEND_FROM_EMAIL || "Nexus <onboarding@nids.anugerahbuanasriwijaya.co.id>"
   try {
-    const { data, error } = await resend.emails.send({
+    const { data, error } = await getResendClient().emails.send({
       from: from || defaultFrom,
       to: toList,
       cc: ccList,

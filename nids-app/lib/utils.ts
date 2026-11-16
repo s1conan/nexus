@@ -56,6 +56,41 @@ export function constructMultiWordSearch(query: string, columns: string[]) {
 }
 
 /**
+ * Reads a fetch response as JSON without assuming the body is JSON.
+ *
+ * Hosting proxies (nginx, Vercel, CDNs) answer oversized/failed requests with an
+ * HTML error page. Calling res.json() on that throws an opaque
+ * `Unexpected token '<'` error that hides the real HTTP status, so surface the
+ * status and a short body snippet instead.
+ */
+export async function readJsonResponse<T = unknown>(
+  res: Response,
+  context = "Request"
+): Promise<T> {
+  const raw = await res.text()
+
+  if (raw) {
+    try {
+      return JSON.parse(raw) as T
+    } catch {
+      // Not JSON — fall through to a readable error below.
+    }
+  }
+
+  const statusText = res.statusText ? ` ${res.statusText}` : ""
+  const status = `HTTP ${res.status}${statusText}`
+  const snippet = raw
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 180)
+
+  throw new Error(
+    `${context} failed (${status})${snippet ? `: ${snippet}` : "."}`
+  )
+}
+
+/**
  * Builds a `column.in.(id1,id2,...)` filter for use inside an or() logic tree.
  * PostgREST does not support related-table (dotted) fields such as
  * `company.name` inside or()/and(), so related rows must be resolved to ids
