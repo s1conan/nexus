@@ -1,6 +1,10 @@
 "use client"
 
-import React, { useState, useEffect, useRef, startTransition } from "react"
+import React, { useState } from "react"
+import {
+  NumericFormat,
+  type NumericFormatProps,
+} from "react-number-format"
 import { cn } from "@/lib/utils"
 
 interface NumberInputProps extends Omit<
@@ -20,9 +24,17 @@ interface NumberInputProps extends Omit<
 // Inputs always use English (en-US) formatting: "." is the decimal separator
 // and "," is the thousand separator. Static display (labels, tables) keeps
 // using the Indonesian format via SITE_CONFIG.numberLocale elsewhere.
-const FORMAT_LOCALE = "en-US"
-const DECIMAL = "."
-const GROUP = ","
+//
+// Formatting is delegated to react-number-format, which tracks the actual
+// edit range (changeMeta) and caret position instead of re-interpreting the
+// already-formatted string. That avoids the classic "is this comma a group
+// separator or a typed decimal?" ambiguity when editing grouped numbers.
+const THOUSAND_SEPARATOR = ","
+const DECIMAL_SEPARATOR = "."
+// Typing "," is still accepted as a decimal keystroke (ID keyboards) even
+// though it is also the auto-inserted group separator; the library resolves
+// the two from the edit range.
+const ALLOWED_DECIMAL_SEPARATORS = [",", DECIMAL_SEPARATOR]
 
 export function NumberInput({
   value,
@@ -36,17 +48,8 @@ export function NumberInput({
   className,
   ...props
 }: NumberInputProps) {
-  const [displayValue, setDisplayValue] = useState("")
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  // Track cursor position
-  const cursorRef = useRef<{ position: number | null; value: string }>({
-    position: null,
-    value: "",
-  })
-
   // Whether zero should render as empty (initial state or after user clears the field)
-  const zeroAsEmptyRef = useRef(true)
+  const [zeroAsEmpty, setZeroAsEmpty] = useState(true)
 
   // Backward compatibility for badge prop
   const effectiveLeftBadge =
@@ -54,101 +57,32 @@ export function NumberInput({
   const effectiveRightBadge =
     rightBadge || (badge && badgePosition === "right" ? badge : null)
 
-  // Helper to format based on the fixed input locale
-  const formatValue = (num: number) => {
-    if (num === 0 && zeroAsEmptyRef.current) return ""
-    return new Intl.NumberFormat(FORMAT_LOCALE, {
-      maximumFractionDigits: 20,
-    }).format(num)
-  }
+  const displayValue = zeroAsEmpty && value === 0 ? "" : value
 
-  // Sync internal display when prop changes from outside
-  useEffect(() => {
-    if (value !== undefined && value !== null) {
-      const formatted = formatValue(value)
-      // Only update if the formatted value differs from current display
-      if (formatted !== displayValue) {
-        // Don't clobber in-progress typing: if the current display parses to
-        // the same value (e.g. "15." while value is 15), keep the user's input
-        // so the decimal separator they just typed isn't erased
-        const currentRaw = displayValue.replaceAll(GROUP, "")
-        const currentParsed = parseFloat(currentRaw)
-        if (isNaN(currentParsed) || currentParsed !== value) {
-          startTransition(() => {
-            setDisplayValue(formatted)
-          })
-        }
-      }
-    }
-  }, [value, displayValue])
+  const handleValueChange: NonNullable<
+    NumericFormatProps["onValueChange"]
+  > = (values, sourceInfo) => {
+    // Ignore changes caused by our own value prop syncing back in; only react
+    // to real user input to avoid echoing onChange back at the parent.
+    if (sourceInfo.source !== "event") return
 
-  // Restore cursor position after update
-  useEffect(() => {
-    if (inputRef.current && cursorRef.current.position !== null) {
-      const el = inputRef.current
-      const pos = cursorRef.current.position
-      const diff = displayValue.length - cursorRef.current.value.length
-      const newPos = Math.max(0, pos + diff)
-      el.setSelectionRange(newPos, newPos)
-      cursorRef.current.position = null
-    }
-  }, [displayValue])
+    const next = values.floatValue
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    // Track cursor position against the raw DOM value (pre-normalization) so
-    // the cursor-diff calculation compares strings with the same comma
-    // structure as the formatted display, otherwise the cursor drifts when
-    // typing in the middle of a group-formatted number
-    const selectionStart = e.target.selectionStart
-    cursorRef.current = { position: selectionStart, value: e.target.value }
-
-    let nextValue = e.target.value
-
-    // Normalize commas. Grouping commas come from our own auto-formatting, so a
-    // comma followed by 3+ digits is a thousand separator and must be stripped
-    // (covers shifted positions too, e.g. "100,000" + typed "0" -> "100,0000").
-    // A trailing comma, or one followed by only 1-2 digits, is a typed decimal
-    // keystroke (e.g. "100," or "100,5") and is normalized to ".".
-    const firstComma = nextValue.indexOf(",")
-    const commaIsGrouping =
-      firstComma !== -1 && /^\d{3,}/.test(nextValue.slice(firstComma + 1))
-    nextValue = commaIsGrouping
-      ? nextValue.replaceAll(GROUP, "")
-      : nextValue.replaceAll(",", DECIMAL)
-
-    if (nextValue === "") {
+    // Field cleared by the user. Use the formatted value: a lone "-" has an
+    // empty numeric value but must keep rendering as a partial negative.
+    if (values.formattedValue === "") {
+      setZeroAsEmpty(true)
       onChange?.(0)
-      zeroAsEmptyRef.current = true
-      setDisplayValue("")
       return
     }
-    zeroAsEmptyRef.current = false
 
-    // Check if it's a valid number or a valid partial number (e.g. "1.", "1.0")
-    // This regex allows digits, one decimal separator, and optional leading minus
-    const partialRegex = /^-?\d*(\.\d*)?$/
-    // Collapse redundant leading zeros ("05" -> "5", "00.5" -> "0.5"),
-    // but keep "0." so decimal values starting with zero still work
-    const cleanValue = nextValue.replace(/^(-?)0+(?=\d)/, "$10")
+    // Partial input such as "-" or "." has no numeric value yet. Keep it
+    // visible and wait for the user to finish typing instead of resetting
+    // the field (which would swallow the sign / decimal keystroke).
+    if (next === undefined || Number.isNaN(next)) return
 
-    if (partialRegex.test(cleanValue)) {
-      const parsed = parseFloat(cleanValue)
-      if (!isNaN(parsed)) {
-        onChange?.(parsed)
-      }
-
-      // Apply live formatting for thousand separators if there's no decimal separator currently
-      if (!cleanValue.includes(DECIMAL) && !isNaN(parsed)) {
-        setDisplayValue(formatValue(parsed))
-      } else {
-        setDisplayValue(cleanValue)
-      }
-    }
-  }
-
-  const handleBlur = () => {
-    // Re-format on blur to normalize user input
-    setDisplayValue(formatValue(value))
+    setZeroAsEmpty(false)
+    onChange?.(next)
   }
 
   return (
@@ -169,14 +103,15 @@ export function NumberInput({
           {effectiveLeftBadge}
         </div>
       )}
-      <input
-        {...props}
-        ref={inputRef}
+      <NumericFormat
+        {...(props as NumericFormatProps)}
+        value={displayValue}
+        thousandSeparator={THOUSAND_SEPARATOR}
+        decimalSeparator={DECIMAL_SEPARATOR}
+        allowedDecimalSeparators={ALLOWED_DECIMAL_SEPARATORS}
+        onValueChange={handleValueChange}
         type="text"
         inputMode="decimal"
-        value={displayValue}
-        onChange={handleChange}
-        onBlur={handleBlur}
         disabled={props.disabled}
         className={cn(
           "min-w-0 flex-1 bg-transparent px-3 py-1 text-right font-mono text-sm outline-none placeholder:text-muted-foreground/40 disabled:cursor-not-allowed",
